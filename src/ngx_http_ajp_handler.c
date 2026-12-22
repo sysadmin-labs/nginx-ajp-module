@@ -451,10 +451,15 @@ static ngx_int_t
 ngx_http_ajp_move_buffer(ngx_http_request_t *r, ngx_buf_t *buf,
     u_char *pos, u_char *last)
 {
-    /* Move the end part data to the head of buffer, reuse the buffer. */
-    ngx_log_error(NGX_LOG_WARN, r->connection->log, 0,
-                  "ngx_http_ajp_process_header: move buffer for the ajp "
-                  "packet.\n");
+    /*
+     * Move the end part data to the head of buffer, reuse the buffer.
+     *
+     * A packet that has not fully arrived yet is ordinary TCP and no
+     * reason for a warning; it used to be one, and so did every packet
+     * that happened to be split over two reads.
+     */
+    ngx_log_debug0(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
+                   "ajp packet incomplete, waiting for the rest");
 
     /*
      * The first buffer, there should have enough buffer room.
@@ -500,10 +505,16 @@ ngx_http_upstream_send_request_body(ngx_http_request_t *r,
     a = ngx_http_get_module_ctx(r, ngx_http_ajp_module);
     alcf = ngx_http_get_module_loc_conf(r, ngx_http_ajp_module);
 
+    /*
+     * Asked for more after the whole body went out.  That is not a fault:
+     * Tomcat reads to the end of the body, and the end is an empty packet
+     * it has to ask for, so it happens on every request whose servlet
+     * reads its input.  It used to be a warning, once per such request.
+     */
     if (a->state > ngx_http_ajp_st_request_body_data_sending) {
-        ngx_log_error(NGX_LOG_WARN, r->connection->log, 0,
-                      "ngx_http_upstream_send_request_body: bad state(%d)",
-                      a->state);
+        ngx_log_debug1(NGX_LOG_DEBUG_HTTP, r->connection->log, 0,
+                       "ajp backend asks for body past its end, state %d",
+                       a->state);
     }
 
     cl = ajp_data_msg_send_body(r, alcf->max_ajp_data_packet_size_conf,

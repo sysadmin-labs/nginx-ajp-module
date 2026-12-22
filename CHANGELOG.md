@@ -17,6 +17,12 @@
   went out as an empty buffer in front of the next packet. Nothing was
   lost on the wire, but an alert is what wakes somebody up. A used-up
   buffer is passed over at once now.
+- Ordinary AJP traffic was logged as warnings. Every request whose servlet
+  read its body to the end left `ngx_http_upstream_send_request_body: bad
+  state(3)` in the error log: Tomcat asks once more after the last byte
+  and gets the empty packet that ends a body, which is how the protocol
+  works. A packet split over two reads left `move buffer for the ajp
+  packet` the same way. Both are debug lines now.
 
 ## 0.3.2
 
