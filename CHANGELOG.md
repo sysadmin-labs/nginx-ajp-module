@@ -10,6 +10,13 @@
   file died before its first assertion with `loadable library and perl
   binaries are mismatched`, taking Build & Test, A/UBSan and Valgrind
   down together.
+- A request body of an exact multiple of 8186 bytes, which is what one
+  AJP packet carries, had nginx log `zero size buf in output` at alert
+  level once Tomcat asked for the rest of it. The buffer that filled the
+  last packet stayed at the head of the body with nothing left in it and
+  went out as an empty buffer in front of the next packet. Nothing was
+  lost on the wire, but an alert is what wakes somebody up. A used-up
+  buffer is passed over at once now.
 
 ## 0.3.2
 

@@ -594,7 +594,7 @@ ngx_chain_t *
 ajp_data_msg_send_body(ngx_http_request_t *r, size_t max_size,
     ngx_chain_t **body)
 {
-    size_t               size;
+    size_t               size, avail, take;
     ngx_buf_t           *b_in, *b_out;
     ajp_msg_t           *msg;
     ngx_chain_t         *out, *cl, *in;
@@ -626,9 +626,30 @@ ajp_data_msg_send_body(ngx_http_request_t *r, size_t max_size,
     size = 0;
     in = *body;
 
-    b_out = NULL;
-    while (in) {
+    /*
+     * A buffer is passed over as soon as it is used up, also when it was
+     * the one that filled the packet.  It used to stay at the head of
+     * the body when it filled the packet exactly, so a body of a multiple
+     * of 8186 bytes left an empty buffer for the next GET_BODY_CHUNK,
+     * which went into the output chain and was reported there as a "zero
+     * size buf in output" alert.  The same holds for the empty buffer
+     * that ends a request body read from the client.
+     */
+    while (in && size < max_size) {
         b_in = in->buf;
+
+        if (b_in->in_file) {
+            avail = (size_t) (b_in->file_last - b_in->file_pos);
+        } else {
+            avail = (size_t) (b_in->last - b_in->pos);
+        }
+
+        if (avail == 0) {
+            in = in->next;
+            continue;
+        }
+
+        take = ngx_min(avail, max_size - size);
 
         b_out = ngx_alloc_buf(r->pool);
         if (b_out == NULL) {
@@ -637,39 +658,17 @@ ajp_data_msg_send_body(ngx_http_request_t *r, size_t max_size,
         ngx_memcpy(b_out, b_in, sizeof(ngx_buf_t));
 
         if (b_in->in_file) {
-            if ((size_t)(b_in->file_last - b_in->file_pos) <=
-                (max_size - size)) {
-
-                b_out->file_pos = b_in->file_pos;
-                b_out->file_last = b_in->file_pos = b_in->file_last;
-
-                size += (size_t) b_out->file_last - (size_t) b_out->file_pos;
-
-            } else if ((size_t)(b_in->file_last - b_in->file_pos) >
-                       (max_size - size)) {
-
-                b_out->file_pos = b_in->file_pos;
-                b_in->file_pos += max_size - size;
-                b_out->file_last = b_in->file_pos;
-
-                size += (size_t) b_out->file_last - (size_t) b_out->file_pos;
-            }
+            b_out->file_pos = b_in->file_pos;
+            b_in->file_pos += take;
+            b_out->file_last = b_in->file_pos;
 
         } else {
-            if ((size_t)(b_in->last - b_in->pos) <= (max_size - size)) {
-                b_out->pos = b_in->pos;
-                b_out->last = b_in->pos = b_in->last;
-
-                size += b_out->last - b_out->pos;
-
-            } else if ((size_t)(b_in->last - b_in->pos) > (max_size - size)) {
-                b_out->pos = b_in->pos;
-                b_in->pos += max_size - size;
-                b_out->last = b_in->pos;
-
-                size += b_out->last - b_out->pos;
-            }
+            b_out->pos = b_in->pos;
+            b_in->pos += take;
+            b_out->last = b_in->pos;
         }
+
+        size += take;
 
         cl->next = ngx_alloc_chain_link(r->pool);
         if (cl->next == NULL) {
@@ -679,10 +678,7 @@ ajp_data_msg_send_body(ngx_http_request_t *r, size_t max_size,
         cl = cl->next;
         cl->buf = b_out;
 
-        if (size >= max_size) {
-            break;
-
-        } else {
+        if (take == avail) {
             in = in->next;
         }
     }
