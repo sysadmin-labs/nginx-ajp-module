@@ -23,6 +23,13 @@
   and gets the empty packet that ends a body, which is how the protocol
   works. A packet split over two reads left `move buffer for the ajp
   packet` the same way. Both are debug lines now.
+- A chunked request body, or any body with `ajp_pass_request_headers off`,
+  cost the kept connection. Tomcat is told no length then and asks for
+  every body packet itself, but the module sent the first one unasked, as
+  it does for a body of known length, so one empty packet more went out
+  than Tomcat had asked for. Tomcat read it as the next request and closed
+  the connection, and the next request had to open a new one. The first
+  packet goes out unasked only with a `Content-Length` now.
 
 ## 0.3.2
 
