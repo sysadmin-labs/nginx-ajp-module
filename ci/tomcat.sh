@@ -585,9 +585,12 @@ else
 fi
 
 # What the well-formed traffic above left in the log.  Writing a large
-# body to a file is announced at warn by nginx itself and is expected.
+# body to a file is announced at warn by nginx itself and is expected, the
+# request body as well as a response that arrives faster than the client
+# reads it, which a slower build such as the sanitizer one makes happen.
 if grep -E '\[(warn|error|crit|alert|emerg)\]' "$NG/logs/clean.log" |
-	grep -v 'a client request body is buffered to a temporary file' > "$out/clean"
+	grep -v -e 'a client request body is buffered to a temporary file' \
+		-e 'an upstream response is buffered to a temporary file' > "$out/clean"
 then
 	note "well-formed requests left these in the error log:"
 	sed -n '1,20p' "$out/clean" >&2
