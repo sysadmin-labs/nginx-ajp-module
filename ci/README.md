@@ -14,6 +14,8 @@ request over AJP:
 
 - a static file and a page that reports the method, the body length and
   digest, a header and the AJP connection that carried it;
+- the status line, which has to be nginx's when Tomcat sends the number
+  for a reason phrase, and the backend's when it has a phrase of its own;
 - request bodies from 3 bytes to 1 MB, on both sides of every packet
   boundary, from memory, from a file, over a kept connection and chunked;
 - responses of 3 MB, through buffers larger than a packet, smaller than

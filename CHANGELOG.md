@@ -61,6 +61,11 @@
   packet. The next server got the request and the first 8186 bytes again,
   was then told the body had ended, and answered with a 200 for a body
   cut short. The body is rewound and sent whole now.
+- Responses from Tomcat came with the status line `HTTP/1.1 200 200`.
+  Tomcat has no reason phrases and sends the status code in their place,
+  which the module passed on as the phrase. A phrase that only repeats the
+  code is dropped now and nginx writes its own status line, `200 OK`; a
+  phrase of the backend's own is still passed on.
 
 ## 0.3.2
 

@@ -427,6 +427,27 @@ else
 	note "GET /hello.txt: status $code, body $(head -c 200 "$out/body")"
 fi
 
+# The status line.  Tomcat has no reason phrases of its own and sends the
+# number in their place, so what reaches the client has to be nginx's.
+for want in "200 OK:/hello.txt" "404 Not Found:/no-such-page"; do
+	request "$P_PLAIN" "${want#*:}" -D "$out/head"
+	line=$(sed -n '1{s/\r$//;p;}' "$out/head")
+	if [ "$line" = "HTTP/1.1 ${want%%:*}" ]; then
+		pass "the status line reads $line"
+	else
+		note "status line for ${want#*:}: '$line'"
+	fi
+done
+
+# and a phrase that is one is passed on
+request "$P_ECHO" /status -D "$out/head"
+line=$(sed -n '1{s/\r$//;p;}' "$out/head")
+if [ "$line" = "HTTP/1.1 200 Echoed" ]; then
+	pass "a reason phrase of the backend's own is passed on"
+else
+	note "status line from ci/ajp-echo.py: '$line'"
+fi
+
 request "$P_PLAIN" /echo.jsp -H 'X-Test: through ajp'
 if [ "$code" = 200 ] && [ "$(field method)" = GET ] &&
 	[ "$(field length)" = 0 ] && [ "$(field x-test)" = "through ajp" ]

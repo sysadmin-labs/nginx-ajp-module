@@ -128,7 +128,8 @@ class Handler(socketserver.BaseRequestHandler):
         except (EOFError, ValueError, IndexError, struct.error) as e:
             body = ("error=%s\n" % e).encode("latin-1")
 
-        headers = (struct.pack(">BH", 4, 200) + ajp_string("OK")
+        # a phrase of its own, so a test can tell it from nginx's "OK"
+        headers = (struct.pack(">BH", 4, 200) + ajp_string("Echoed")
                    + struct.pack(">H", 2)
                    + struct.pack(">H", 0xA001) + ajp_string("text/plain")
                    + struct.pack(">H", 0xA003) + ajp_string(str(len(body))))

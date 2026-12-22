@@ -794,8 +794,22 @@ ajp_unmarshal_response(ajp_msg_t *msg,
     ngx_log_debug1(NGX_LOG_DEBUG_HTTP, log, 0,
                    "ajp_unmarshal_response: status = %d", status);
 
+    /*
+     * A reason phrase that only repeats the number is no reason phrase.
+     * Tomcat has none of its own and sends the status code in its place,
+     * because httpd once failed on an empty one, and nginx then answered
+     * "HTTP/1.1 200 200".  Such a phrase is dropped, so nginx writes its
+     * own status line, as it does for a FastCGI Status header without a
+     * phrase.  A real phrase is passed on as the proxy module passes it.
+     */
     rc = ajp_msg_get_string(msg, &str);
     if (rc == NGX_OK) {
+        if (str.len > 0
+            && ngx_atoi(str.data, str.len) == (ngx_int_t) status)
+        {
+            str.len = 0;
+        }
+
         if (str.len > 0) {
             last = ngx_snprintf(line, 1024, "%d %V", status, &str);
 
