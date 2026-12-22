@@ -30,6 +30,11 @@
   than Tomcat had asked for. Tomcat read it as the next request and closed
   the connection, and the next request had to open a new one. The first
   packet goes out unasked only with a `Content-Length` now.
+- A backend that does not answer in AJP, such as `ajp_pass` pointed at
+  Tomcat's HTTP connector, came back to the client as a 500, an error of
+  nginx's own, and `ajp_next_upstream invalid_header` never applied. It
+  is a 502 now, as with the proxy module, and the next server is tried
+  when the configuration asks for it.
 
 ## 0.3.2
 

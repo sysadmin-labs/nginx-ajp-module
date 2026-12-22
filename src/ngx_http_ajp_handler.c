@@ -351,6 +351,15 @@ ngx_http_ajp_process_header(ngx_http_request_t *r)
     msg = ajp_msg_reuse(&a->msg);
     buf = msg->buf = &u->buffer;
 
+    /*
+     * What the backend sent is not AJP, or not AJP that can be read: a bad
+     * signature, an unknown packet type, headers that do not parse.  That
+     * is NGX_HTTP_UPSTREAM_INVALID_HEADER, as in the proxy module, so the
+     * client gets a 502 and "ajp_next_upstream invalid_header" can try
+     * the next server.  It used to be NGX_ERROR, which nginx answers with
+     * a 500, an error of its own, and which next_upstream never sees:
+     * ajp_pass pointed at Tomcat's HTTP connector came back as 500.
+     */
     while (buf->pos < buf->last) {
 
         ngx_log_error(NGX_LOG_DEBUG, r->connection->log, 0,
@@ -371,7 +380,7 @@ ngx_http_ajp_process_header(ngx_http_request_t *r)
                           "ngx_http_ajp_process_header: bad header\n"
                           "%s", ajp_msg_dump(r->pool, msg, "bad header"));
 
-            return NGX_ERROR;
+            return NGX_HTTP_UPSTREAM_INVALID_HEADER;
         }
 
         rc = ajp_msg_get_uint8(msg, (u_char *)&type);
@@ -414,7 +423,7 @@ ngx_http_ajp_process_header(ngx_http_request_t *r)
                     return ngx_http_ajp_move_buffer(r, buf, pos, last);
 
                 } else {
-                    return  NGX_ERROR;
+                    return NGX_HTTP_UPSTREAM_INVALID_HEADER;
                 }
 
                 break;
@@ -446,7 +455,7 @@ ngx_http_ajp_process_header(ngx_http_request_t *r)
                               "bad_packet_type(%d)\n%s",
                               type, ajp_msg_dump(r->pool, msg, "bad type"));
 
-                return  NGX_ERROR;
+                return NGX_HTTP_UPSTREAM_INVALID_HEADER;
         }
     }
 
