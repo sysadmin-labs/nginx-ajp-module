@@ -13,6 +13,8 @@ static ngx_int_t ngx_http_ajp_create_key(ngx_http_request_t *r);
 #endif
 static ngx_int_t ngx_http_ajp_create_request(ngx_http_request_t *r);
 static ngx_int_t ngx_http_ajp_reinit_request(ngx_http_request_t *r);
+static void ngx_http_ajp_init_body(ngx_http_request_t *r,
+    ngx_http_ajp_ctx_t *a, ngx_http_ajp_loc_conf_t *alcf);
 static ngx_int_t ngx_http_ajp_process_header(ngx_http_request_t *r);
 static ngx_int_t ngx_http_ajp_input_filter_init(void *data);
 static ngx_int_t ngx_http_ajp_input_filter(ngx_event_pipe_t *p,
@@ -238,42 +240,18 @@ ngx_http_ajp_create_request(ngx_http_request_t *r)
 
     a->state = ngx_http_ajp_st_forward_request_sent;
 
+    a->request = cl;
+    cl->next = NULL;
+
     if (alcf->upstream.pass_request_body) {
-        a->body = r->upstream->request_bufs;
+        a->request_body = r->upstream->request_bufs;
         r->upstream->request_bufs = cl;
 
-        /*
-         * The first body packet goes out with the request only when the
-         * backend was told how long the body is.  Without a Content-Length
-         * (a chunked body, or headers not passed on) Tomcat does not wait
-         * for one: it asks with GET_BODY_CHUNK from the start, and a first
-         * packet sent unasked was one packet more than it asked for.  The
-         * spare empty packet was left on the connection, Tomcat read it as
-         * the next request, and a kept connection was dropped after every
-         * chunked request.
-         */
-        if (alcf->upstream.pass_request_headers
-            && r->headers_in.content_length != NULL
-            && !r->headers_in.chunked)
-        {
-            cl->next = ajp_data_msg_send_body(r,
-                    alcf->max_ajp_data_packet_size_conf, &a->body);
-
-        } else {
-            cl->next = NULL;
-        }
-
-        if (a->body) {
-            a->state = ngx_http_ajp_st_request_body_data_sending;
-        }
-        else {
-            a->state = ngx_http_ajp_st_request_send_all_done;
-        }
+        ngx_http_ajp_init_body(r, a, alcf);
 
     } else {
         a->state = ngx_http_ajp_st_request_send_all_done;
         r->upstream->request_bufs = cl;
-        cl->next = NULL;
     }
 
     return NGX_OK;
@@ -283,6 +261,8 @@ ngx_http_ajp_create_request(ngx_http_request_t *r)
 static ngx_int_t
 ngx_http_ajp_reinit_request(ngx_http_request_t *r)
 {
+    off_t                     file_pos;
+    ngx_chain_t              *cl;
     ngx_http_ajp_ctx_t       *a;
     ngx_http_ajp_loc_conf_t  *alcf;
 
@@ -302,7 +282,72 @@ ngx_http_ajp_reinit_request(ngx_http_request_t *r)
 
     a->body = NULL;
 
+    /*
+     * The next server gets the whole body again.  This used to leave
+     * a->body empty: nginx sends the request and its first packet again
+     * from u->request_bufs, but the rest of the body was gone, so the next
+     * server was told the body had ended after 8186 bytes and answered
+     * as if that had been all of it.  The body buffers are rewound the way
+     * ngx_http_upstream_reinit rewinds u->request_bufs, and the first
+     * packet is cut from them anew.
+     */
+    if (alcf->upstream.pass_request_body && a->request) {
+        file_pos = 0;
+
+        for (cl = a->request_body; cl; cl = cl->next) {
+            cl->buf->pos = cl->buf->start;
+
+            if (cl->buf->in_file) {
+                cl->buf->file_pos = file_pos;
+                file_pos = cl->buf->file_last;
+            }
+        }
+
+        ngx_http_ajp_init_body(r, a, alcf);
+    }
+
     return NGX_OK;
+}
+
+
+/*
+ * Hand the body to the request: the remainder is kept in a->body for the
+ * GET_BODY_CHUNK that asks for it, and the first packet goes out with the
+ * request when the backend was told the length.
+ */
+static void
+ngx_http_ajp_init_body(ngx_http_request_t *r, ngx_http_ajp_ctx_t *a,
+    ngx_http_ajp_loc_conf_t *alcf)
+{
+    a->body = a->request_body;
+
+    /*
+     * The first body packet goes out with the request only when the
+     * backend was told how long the body is.  Without a Content-Length
+     * (a chunked body, or headers not passed on) Tomcat does not wait
+     * for one: it asks with GET_BODY_CHUNK from the start, and a first
+     * packet sent unasked was one packet more than it asked for.  The
+     * spare empty packet was left on the connection, Tomcat read it as
+     * the next request, and a kept connection was dropped after every
+     * chunked request.
+     */
+    if (alcf->upstream.pass_request_headers
+        && r->headers_in.content_length != NULL
+        && !r->headers_in.chunked)
+    {
+        a->request->next = ajp_data_msg_send_body(r,
+                alcf->max_ajp_data_packet_size_conf, &a->body);
+
+    } else {
+        a->request->next = NULL;
+    }
+
+    if (a->body) {
+        a->state = ngx_http_ajp_st_request_body_data_sending;
+
+    } else {
+        a->state = ngx_http_ajp_st_request_send_all_done;
+    }
 }
 
 

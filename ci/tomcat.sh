@@ -265,9 +265,10 @@ http {
         keepalive 4;
     }
 
-    # the protocol mismatch first, the real connector behind it
+    # the protocol mismatch first, the real connector behind it; never
+    # marked down, so every request tries the wrong one first
     upstream mixed {
-        server 127.0.0.1:$HTTP_PORT;
+        server 127.0.0.1:$HTTP_PORT max_fails=0;
         server 127.0.0.1:$AJP_PORT backup;
     }
 
@@ -599,6 +600,25 @@ if [ "$code" = 200 ] && [ "$(field method)" = GET ]; then
 else
 	note "ajp_next_upstream invalid_header: status $code"
 fi
+
+# And with a body that takes more than one packet: the first server was
+# sent the request and the first packet, the second has to get all of
+# it.  A GET carries it because nginx passes a POST on to the next server
+# only with non_idempotent, which ajp_next_upstream does not offer, and a
+# page answers a PUT with 405.  16372 bytes stay in memory, 100000 go to
+# a file.
+for size in 16372 100000; do
+	want=$(sha256sum < "$out/req-$size" | cut -d' ' -f1)
+	request "$P_NEXT" /echo.jsp --max-time 20 -X GET \
+		-H 'Content-Type: application/octet-stream' --data-binary "@$out/req-$size"
+	if [ "$code" = 200 ] && [ "$(field length)" = "$size" ] &&
+		[ "$(field sha256)" = "$want" ]
+	then
+		pass "the next server gets the whole body of $size bytes"
+	else
+		note "body of $size after ajp_next_upstream: status $code, $(field length) bytes"
+	fi
+done
 
 # A configuration that cannot work is refused when it is read.  It has a
 # prefix of its own so that its emerg does not land in the logs above.

@@ -28,7 +28,8 @@ request over AJP:
   `ajp-echo.py`, a listener that sends back what the module wrote,
   because Tomcat drops that attribute since version 10;
 - Tomcat's HTTP connector where the AJP one belongs, alone and with
-  `ajp_next_upstream invalid_header` and a backup behind it;
+  `ajp_next_upstream invalid_header` and a backup behind it, which has to
+  get the whole body of a request, from memory and from a file;
 - a response the backend abandons halfway, which has to end short at the
   client;
 - a request held inside Tomcat while `/fast` has to answer, with one

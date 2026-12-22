@@ -57,6 +57,10 @@
   of the request, `Host` as a rule, whenever a `Session-Route` header was
   there at all, and took any header with the same hash for it. It returns
   the header it found now, and only one of that name.
+- A request passed on to the next server lost its body after the first
+  packet. The next server got the request and the first 8186 bytes again,
+  was then told the body had ended, and answered with a 200 for a body
+  cut short. The body is rewound and sent whole now.
 
 ## 0.3.2
 

@@ -50,6 +50,10 @@ typedef struct {
     /* save the left request body buffers */
     ngx_chain_t                   *body;
 
+    /* the forward request packet, and the whole body, for a retry */
+    ngx_chain_t                   *request;
+    ngx_chain_t                   *request_body;
+
     ngx_uint_t                     ajp_reuse; /* unsigned :1 */
 
 } ngx_http_ajp_ctx_t;
