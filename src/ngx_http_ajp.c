@@ -288,9 +288,14 @@ sc_for_req_auth_type(ngx_http_request_t *r, ngx_str_t *auth_type)
         }
     }
 
+    /*
+     * i is the length of the scheme, the index of the space after it.
+     * It used to be i - 1, which made "Basic" into "Basi" for the
+     * backend's getAuthType().
+     */
     if (i > 0) {
         auth_type->data = auth->data;
-        auth_type->len = i - 1;
+        auth_type->len = i;
     }
 }
 

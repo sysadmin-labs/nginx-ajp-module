@@ -22,6 +22,8 @@ request over AJP:
   request, also after a body, and that without it each request has its
   own;
 - the secret right in both spellings, wrong and missing;
+- the authentication type and the user of Basic credentials, as Tomcat's
+  `getAuthType()` and `getRemoteUser()` report them;
 - Tomcat's HTTP connector where the AJP one belongs, alone and with
   `ajp_next_upstream invalid_header` and a backup behind it;
 - a response the backend abandons halfway, which has to end short at the

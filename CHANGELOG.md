@@ -48,6 +48,10 @@
   nginx's own, and `ajp_next_upstream invalid_header` never applied. It
   is a 502 now, as with the proxy module, and the next server is tried
   when the configuration asks for it.
+- The authentication type reached the backend one letter short:
+  `Authorization: Basic ...` arrived as `Basi` in `getAuthType()`, with
+  `tomcatAuthentication="false"` on the connector, which is when Tomcat
+  takes it from nginx. The length was the index of the space minus one.
 
 ## 0.3.2
 

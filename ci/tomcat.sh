@@ -19,7 +19,7 @@
 #     AJP_PORT_BASE    where the ports this run uses start, 23000 by
 #                      default: Tomcat listens on base+5 (shutdown),
 #                      base+9 (AJP) and base+80 (HTTP), nginx on
-#                      base+101 to base+109
+#                      base+101 to base+110
 #     CI_WORK          where it all goes, ./ci-work by default; the
 #                      Tomcat archive stays there for the next run
 #     AJP_LOAD_MODULE  ngx_http_ajp_module.so, for a loadable build
@@ -61,6 +61,7 @@ P_NOSECRET=$((BASE + 106))
 P_HTTP=$((BASE + 107))
 P_NEXT=$((BASE + 108))
 P_ABORT=$((BASE + 109))
+P_AUTH=$((BASE + 110))
 
 # A secret is what a Tomcat since 9.0.31 refuses to run an AJP connector
 # without, so every check that is not about the secret sends it.
@@ -145,8 +146,11 @@ cat > "$TB/conf/server.xml" <<XML
   <Service name="Catalina">
     <!-- for nothing but knowing when Tomcat is up -->
     <Connector port="$HTTP_PORT" address="127.0.0.1" protocol="HTTP/1.1"/>
+    <!-- tomcatAuthentication off, so Tomcat takes the user and the
+         authentication type nginx passes on instead of ignoring them -->
     <Connector port="$AJP_PORT" address="127.0.0.1" protocol="AJP/1.3"
-               secretRequired="true" secret="$SECRET"/>
+               secretRequired="true" secret="$SECRET"
+               tomcatAuthentication="false"/>
     <Engine name="Catalina" defaultHost="localhost">
       <Host name="localhost" appBase="webapps" unpackWARs="false"
             autoDeploy="false">
@@ -327,6 +331,17 @@ http {
         }
     }
 
+    # \$remote_user is what has nginx read the Basic credentials, and
+    # only then does the module pass the user on
+    server {
+        listen 127.0.0.1:$P_AUTH;
+        location / {
+            set \$user \$remote_user;
+            ajp_secret $SECRET;
+            ajp_pass 127.0.0.1:$AJP_PORT;
+        }
+    }
+
     server {
         listen 127.0.0.1:$P_ABORT;
         error_log $NG/logs/broken.log info;
@@ -396,6 +411,17 @@ then
 	pass "a GET arrives with its method and its headers"
 else
 	note "GET /echo.jsp: status $code, body $(cat "$out/body")"
+fi
+
+# The authentication type is the word before the credentials, and the
+# user is the one in them.  alice:secret, in Basic.
+request "$P_AUTH" /echo.jsp -H 'Authorization: Basic YWxpY2U6c2VjcmV0'
+if [ "$code" = 200 ] && [ "$(field auth-type)" = Basic ] &&
+	[ "$(field remote-user)" = alice ]
+then
+	pass "Tomcat sees the authentication type and the user"
+else
+	note "Basic credentials: status $code, auth-type $(field auth-type), user $(field remote-user)"
 fi
 
 # Request bodies across the sizes where a packet ends: Tomcat's packet

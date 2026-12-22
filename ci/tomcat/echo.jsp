@@ -18,4 +18,6 @@
     out.print("sha256=" + HexFormat.of().formatHex(md.digest()) + "\n");
     out.print("x-test=" + request.getHeader("X-Test") + "\n");
     out.print("connection=" + request.getServletConnection().getConnectionId() + "\n");
+    out.print("auth-type=" + request.getAuthType() + "\n");
+    out.print("remote-user=" + request.getRemoteUser() + "\n");
 %>
