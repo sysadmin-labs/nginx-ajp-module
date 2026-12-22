@@ -52,6 +52,11 @@
   `Authorization: Basic ...` arrived as `Basi` in `getAuthType()`, with
   `tomcatAuthentication="false"` on the connector, which is when Tomcat
   takes it from nginx. The length was the index of the space minus one.
+- The JVM route sent to the backend was the value of the wrong header.
+  The lookup for `Session-Route` returned the value of the first header
+  of the request, `Host` as a rule, whenever a `Session-Route` header was
+  there at all, and took any header with the same hash for it. It returns
+  the header it found now, and only one of that name.
 
 ## 0.3.2
 

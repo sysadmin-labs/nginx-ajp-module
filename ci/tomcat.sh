@@ -18,8 +18,8 @@
 #     TOMCAT_HOME      an unpacked Tomcat to use instead of the pinned one
 #     AJP_PORT_BASE    where the ports this run uses start, 23000 by
 #                      default: Tomcat listens on base+5 (shutdown),
-#                      base+9 (AJP) and base+80 (HTTP), nginx on
-#                      base+101 to base+110
+#                      base+9 (AJP) and base+80 (HTTP), ci/ajp-echo.py
+#                      on base+20, nginx on base+101 to base+111
 #     CI_WORK          where it all goes, ./ci-work by default; the
 #                      Tomcat archive stays there for the next run
 #     AJP_LOAD_MODULE  ngx_http_ajp_module.so, for a loadable build
@@ -40,7 +40,7 @@ case $NGINX in
 *) NGINX=$(pwd)/$NGINX ;;
 esac
 
-for tool in curl sha256sum sha512sum awk java; do
+for tool in curl sha256sum sha512sum awk python3 java; do
 	if [ "$tool" = java ] && [ -n "${JAVA_HOME:-}" ]; then
 		[ -x "$JAVA_HOME/bin/java" ] ||
 			{ echo "no java in JAVA_HOME=$JAVA_HOME" >&2; exit 2; }
@@ -62,6 +62,8 @@ P_HTTP=$((BASE + 107))
 P_NEXT=$((BASE + 108))
 P_ABORT=$((BASE + 109))
 P_AUTH=$((BASE + 110))
+P_ECHO=$((BASE + 111))
+ECHO_PORT=$((BASE + 20))
 
 # A secret is what a Tomcat since 9.0.31 refuses to run an AJP connector
 # without, so every check that is not about the secret sends it.
@@ -165,6 +167,7 @@ XML
 
 tomcat_pid=
 nginx_pid=
+echo_pid=
 
 cleanup() {
 	if [ -n "$nginx_pid" ]; then
@@ -175,6 +178,9 @@ cleanup() {
 	fi
 	if [ -n "$tomcat_pid" ]; then
 		kill "$tomcat_pid" 2> /dev/null || :
+	fi
+	if [ -n "$echo_pid" ]; then
+		kill "$echo_pid" 2> /dev/null || :
 	fi
 }
 trap cleanup EXIT
@@ -207,6 +213,17 @@ if ! wait_for 120 up; then
 fi
 echo "Tomcat $("$TOMCAT_HOME/bin/version.sh" 2> /dev/null |
 	sed -n 's/^Server number: *//p') on $AJP_PORT"
+
+# The AJP listener that reports what the module sent, for the fields
+# Tomcat reads and then throws away.  -I, so nothing next to the script
+# or in the environment is imported in place of the standard library.
+python3 -I "$SRC/ci/ajp-echo.py" "$ECHO_PORT" "$WORK/echo.ready" \
+	> "$WORK/ajp-echo.log" 2>&1 &
+echo_pid=$!
+echo_up() {
+	[ -e "$WORK/echo.ready" ]
+}
+wait_for 30 echo_up || { echo "ci/ajp-echo.py did not come up" >&2; exit 1; }
 
 # --- nginx --------------------------------------------------------------
 
@@ -343,6 +360,11 @@ http {
     }
 
     server {
+        listen 127.0.0.1:$P_ECHO;
+        location / { ajp_pass 127.0.0.1:$ECHO_PORT; }
+    }
+
+    server {
         listen 127.0.0.1:$P_ABORT;
         error_log $NG/logs/broken.log info;
         location / {
@@ -422,6 +444,26 @@ then
 	pass "Tomcat sees the authentication type and the user"
 else
 	note "Basic credentials: status $code, auth-type $(field auth-type), user $(field remote-user)"
+fi
+
+# The module sends a Session-Route header as AJP's jvm_route.  Tomcat
+# drops that attribute, so ci/ajp-echo.py reads it off the wire.  Other
+# headers and a cookie with a route of its own come first, so the value
+# of any header but the one asked for shows.
+request "$P_ECHO" /route -H 'X-First: not-the-route' \
+	-H 'Cookie: JSESSIONID=0123.node9' -H 'Session-Route: node7'
+if [ "$code" = 200 ] && [ "$(field jvm-route)" = node7 ]; then
+	pass "the Session-Route header goes out as the JVM route"
+else
+	note "Session-Route node7: status $code, the module sent jvm-route '$(field jvm-route)'"
+fi
+request "$P_ECHO" /route -H 'X-First: not-the-route' -H 'Cookie: a=b'
+if [ "$code" = 200 ] && grep -q '^headers=' "$out/body" &&
+	! grep -q '^jvm-route=' "$out/body"
+then
+	pass "without Session-Route no JVM route goes out"
+else
+	note "no Session-Route: status $code, $(grep '^jvm-route=' "$out/body")"
 fi
 
 # Request bodies across the sizes where a packet ends: Tomcat's packet

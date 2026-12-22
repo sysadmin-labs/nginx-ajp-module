@@ -177,7 +177,8 @@ ci/tomcat.sh /tmp/nginx-test/sbin/nginx
 ```
 
 It fetches the Tomcat release pinned in `.github/versions.env`, checks its
-SHA-512, and needs Java 17 or newer on `PATH` or in `JAVA_HOME`. It uses
+SHA-512, and needs Java 17 or newer on `PATH` or in `JAVA_HOME`, and
+`python3` for a listener that shows what the module sends. It uses
 the ports from 23000 up, `AJP_PORT_BASE` moves them. What it checks is
 listed in `ci/README.md`.
 

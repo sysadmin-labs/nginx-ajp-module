@@ -215,8 +215,17 @@ sc_for_req_get_header_vaule_by_hash(ngx_list_part_t *part,
             i = 0;
         }
 
-        if (header[i].hash == hash) {
-            return &header->value;
+        /*
+         * The header at i, and only if its name is the one asked for: this
+         * used to return the value of the first header of the part, the
+         * Host header as a rule, for a match anywhere in it, and it took
+         * any header with the same hash for a match.
+         */
+        if (header[i].hash == hash
+            && header[i].key.len == len
+            && ngx_strncmp(header[i].lowcase_key, lowcase_key, len) == 0)
+        {
+            return &header[i].value;
         }
     }
 

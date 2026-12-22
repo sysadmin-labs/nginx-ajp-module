@@ -24,6 +24,9 @@ request over AJP:
 - the secret right in both spellings, wrong and missing;
 - the authentication type and the user of Basic credentials, as Tomcat's
   `getAuthType()` and `getRemoteUser()` report them;
+- the `Session-Route` header as the JVM route, read off the wire by
+  `ajp-echo.py`, a listener that sends back what the module wrote,
+  because Tomcat drops that attribute since version 10;
 - Tomcat's HTTP connector where the AJP one belongs, alone and with
   `ajp_next_upstream invalid_header` and a backup behind it;
 - a response the backend abandons halfway, which has to end short at the
