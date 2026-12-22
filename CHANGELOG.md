@@ -66,6 +66,13 @@
   which the module passed on as the phrase. A phrase that only repeats the
   code is dropped now and nginx writes its own status line, `200 OK`; a
   phrase of the backend's own is still passed on.
+- CI: the sanitizer run of `t/` did not see UBSan. Its reports go to
+  stderr, which nginx has turned into its error log, and Test::Nginx
+  wipes that log before every block, so the findings step read only the
+  suite's output and the empty `log_path` directory. The step now has
+  Test::Nginx collect every block's error log into `sanlog/`. Without the
+  suppression for nginx's own `ngx_sprintf_str` it reports that finding,
+  which the run as it was passed over.
 
 ## 0.3.2
 

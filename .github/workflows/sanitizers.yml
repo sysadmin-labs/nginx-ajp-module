@@ -75,7 +75,12 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p sanlog
+          # TEST_NGINX_ERROR_LOG has Test::Nginx append every block's
+          # error log to one file before the next block wipes it.  That is
+          # where a report from a running nginx ends up, see the findings
+          # step, and without it only the last block's log survived.
           TEST_NGINX_NO_SHUFFLE=1 \
+            TEST_NGINX_ERROR_LOG="$GITHUB_WORKSPACE/sanlog/t-error.log" \
             TEST_NGINX_BINARY="$HOME/nginx/sbin/nginx" \
             prove -r t/ 2>&1 | tee sanitizer.log
 
@@ -100,13 +105,18 @@ jobs:
         # having the step for is the case where it never runs.
         if: always()
         run: |
-          # Both sources.  The sanitizers write where log_path points, and
-          # nginx redirects its own stderr onto the error log file as soon
-          # as error_log names one, which Test::Nginx always does -- so a
-          # grep over the suite's output alone saw ASan only indirectly,
-          # through the worker dying, and missed every UBSan report:
-          # halt_on_error keeps the process alive and "runtime error:"
-          # carries none of the levels Test::Nginx looks for.
+          # Every source.  nginx redirects its own stderr onto the error
+          # log file as soon as error_log names one, which Test::Nginx
+          # always does, so a grep over the suite's output alone saw ASan
+          # only indirectly, through the worker dying, and missed every
+          # UBSan report: halt_on_error keeps the process alive and
+          # "runtime error:" carries none of the levels Test::Nginx looks
+          # for.  log_path was meant to catch them, but UBSan does not
+          # honour it in this build (measured with gcc 11 on Rocky Linux 9:
+          # a report from nginx's startup and one from a worker both went
+          # to stderr, and no file appeared), so the error logs are read
+          # too: sanlog/t-error.log from the suite, and what the Tomcat
+          # driver step appends to sanitizer.log.
           : > sanfindings.txt
           [ -e sanitizer.log ] && cat sanitizer.log >> sanfindings.txt
           for f in sanlog/*; do
