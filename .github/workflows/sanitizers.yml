@@ -50,11 +50,21 @@ jobs:
       # every allocation straight to malloc when it is set.
       CI_CC_OPT: '-fsanitize=address,undefined -fno-omit-frame-pointer -g -O1 -DNGX_DEBUG_PALLOC=1'
       CI_LD_OPT: '-fsanitize=address,undefined'
+      # for ci/tomcat.sh, see tomcat.yml
+      JAVA_HOME: /usr/lib/jvm/java-21-openjdk-amd64
 
     steps:
       - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup
+        with:
+          packages: openjdk-21-jre-headless
+
+      - name: Cache the Tomcat archive
+        uses: actions/cache@v6
+        with:
+          path: ci-work/apache-tomcat-*.tar.gz
+          key: tomcat-${{ hashFiles('.github/versions.env') }}
 
       - name: Build nginx with both sanitizers
         run: |
@@ -69,6 +79,19 @@ jobs:
             TEST_NGINX_BINARY="$HOME/nginx/sbin/nginx" \
             prove -r t/ 2>&1 | tee sanitizer.log
 
+      - name: Run the Tomcat driver under the sanitizers
+        run: |
+          set -o pipefail
+          # t/ never gets past the connect; this is where the protocol
+          # code runs, every request of it through AJP to a real Tomcat.
+          status=0
+          ci/tomcat.sh "$HOME/nginx/sbin/nginx" 2>&1 | tee -a sanitizer.log ||
+            status=$?
+          # A report raised in a worker lands in nginx's error log, not in
+          # the pipe above and not under log_path, so the logs go into the
+          # verdict as well.
+          cat ci-work/tomcat/nginx/logs/*.log >> sanitizer.log
+          exit "$status"
 
       - name: No findings allowed
         # Also after a failed suite, and above all then: a worker that ASan

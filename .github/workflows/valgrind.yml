@@ -26,7 +26,13 @@ jobs:
 
       - uses: ./.github/actions/setup
         with:
-          packages: valgrind
+          packages: valgrind openjdk-21-jre-headless
+
+      - name: Cache the Tomcat archive
+        uses: actions/cache@v6
+        with:
+          path: ci-work/apache-tomcat-*.tar.gz
+          key: tomcat-${{ hashFiles('.github/versions.env') }}
 
       - name: Build nginx
         run: |
@@ -39,6 +45,36 @@ jobs:
           TEST_NGINX_USE_VALGRIND=1 TEST_NGINX_NO_SHUFFLE=1 \
             TEST_NGINX_BINARY="$HOME/nginx/sbin/nginx" \
             prove -r t/ 2>&1 | tee valgrind.log
+
+      - name: Run the Tomcat driver under valgrind
+        env:
+          JAVA_HOME: /usr/lib/jvm/java-21-openjdk-amd64
+        run: |
+          # t/ never gets past the connect; this walks requests through
+          # the protocol code.  nginx runs with its master process here,
+          # for the reload check, so there is one log per process: the
+          # master, the first worker and the worker the reload starts.
+          AJP_WRAP="valgrind --leak-check=full --show-leak-kinds=definite,indirect --errors-for-leak-kinds=definite,indirect --num-callers=30 --suppressions=$PWD/valgrind.suppress --log-file=$PWD/vg-tomcat.%p.log" \
+            ci/tomcat.sh "$HOME/nginx/sbin/nginx"
+
+          # The logs go out before anything is judged on them.  Not into
+          # valgrind.log: the leak summary of a clean process says
+          # "definitely lost: 0 bytes", which the phrase list below would
+          # take for a finding.
+          cat vg-tomcat.*.log
+
+          # valgrind writes a summary whether or not it found anything, so
+          # fewer than three means it did not see every process.
+          n=$(grep -l "ERROR SUMMARY" vg-tomcat.*.log | wc -l)
+          if [ "$n" -lt 3 ]; then
+            echo "valgrind summarised $n processes, not three" >&2
+            exit 1
+          fi
+          # And the summary is the verdict, not a list of phrases.
+          if grep -h "ERROR SUMMARY" vg-tomcat.*.log | grep -v "ERROR SUMMARY: 0 errors"; then
+            echo "valgrind reported errors in the driver run, see above" >&2
+            exit 1
+          fi
 
       - name: No findings allowed
         run: |

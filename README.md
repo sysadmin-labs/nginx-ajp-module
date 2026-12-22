@@ -165,11 +165,21 @@ ci/build.sh 1.30.6 /tmp/nginx-test
 TEST_NGINX_BINARY=/tmp/nginx-test/sbin/nginx prove -r t/
 ```
 
-The suite does not proxy anything: AJP is binary, and a stand-in for a
-Tomcat connector has to be written before that can be tested. What it asks
-is what nginx accepts — which is the part that breaks when the module meets
-a newer nginx — that the wrong configurations are refused, and that a
-request to an unreachable backend fails rather than taking the worker down.
+That suite does not proxy anything. What it asks is what nginx accepts,
+which is the part that breaks when the module meets a newer nginx, that the
+wrong configurations are refused, and that a request to an unreachable
+backend fails rather than taking the worker down.
+
+The requests themselves go through a real Tomcat:
+
+```sh
+ci/tomcat.sh /tmp/nginx-test/sbin/nginx
+```
+
+It fetches the Tomcat release pinned in `.github/versions.env`, checks its
+SHA-512, and needs Java 17 or newer on `PATH` or in `JAVA_HOME`. It uses
+the ports from 23000 up, `AJP_PORT_BASE` moves them. What it checks is
+listed in `ci/README.md`.
 
 ## License
 

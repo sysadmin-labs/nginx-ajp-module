@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Added
+
+- `ci/tomcat.sh` and the Tomcat workflow: requests through the module to a
+  real Apache Tomcat, the release pinned in `.github/versions.env` and
+  checked against Apache's SHA-512, statically and dynamically, and under
+  the sanitizers and valgrind as well. Request bodies and responses over
+  many AJP packets compared by digest, kept connections told apart by
+  Tomcat's own connection identifier, the secret, a response the backend
+  abandons halfway, a slow backend next to an endpoint that has to keep
+  answering, a reload with a request in flight, and a backend that does
+  not speak AJP. Until now no test reached the protocol code at all. It
+  found the four defects of the module under Fixed.
+
 ### Fixed
 
 - CI: the Test::Nginx cache is now keyed by the Perl build, not just by

@@ -14,3 +14,20 @@
 # produce them at all.  The entry therefore comes out again as soon as the
 # shipped stable line no longer carries it.
 nonnull-attribute:ngx_pstrdup
+
+# The second one comes whenever an error is logged while a request is with
+# the backend: a refused connect, a backend that is not AJP, a response cut
+# short.  nginx's request log handler then prints "upstream: ..." with
+# u->uri, and ngx_sprintf_str hands that string to memcpy as it is, with a
+# null data pointer and a length of zero.  Only the proxy module ever sets
+# u->uri; fastcgi, uwsgi and scgi leave it empty exactly as this module
+# does, so it is the same zero-length copy for every one of them:
+#
+#     #0 ngx_sprintf_str            src/core/ngx_string.c:586
+#     #1 ngx_vslprintf              src/core/ngx_string.c:255
+#     #2 ngx_snprintf               src/core/ngx_string.c:143
+#     #3 ngx_http_log_error_handler src/http/ngx_http_request.c:4127
+#
+# ci/tomcat.sh is what brought it up; t/ reaches it too, through the
+# unreachable backend, and nginx 1.31.8 has the same code.
+nonnull-attribute:ngx_sprintf_str

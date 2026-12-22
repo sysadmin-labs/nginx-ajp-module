@@ -1,0 +1,63 @@
+name: Tomcat
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  schedule:
+    # Monday morning, so a new nginx release that breaks the module shows
+    # up here and not in somebody's build
+    - cron: '37 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tomcat:
+    name: requests through AJP to Tomcat (${{ matrix.mode }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # t/ parses the configuration and asks an unreachable port for a 502.
+    # Here a real Tomcat answers: bodies and responses across many AJP
+    # packets, kept connections, the secret, a response cut short, a slow
+    # backend, a reload with a request in flight, and a backend that does
+    # not speak AJP.
+
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [static, dynamic]
+
+    env:
+      # Ubuntu's own Java rather than whichever one the runner image puts
+      # first on PATH, so the run says which one it used.
+      JAVA_HOME: /usr/lib/jvm/java-21-openjdk-amd64
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup
+        with:
+          test-nginx: 'false'
+          packages: openjdk-21-jre-headless
+
+      # The archive is checked against its SHA-512 on every run, cached or
+      # not; the cache only spares Apache's mirrors the download.
+      - name: Cache the Tomcat archive
+        uses: actions/cache@v6
+        with:
+          path: ci-work/apache-tomcat-*.tar.gz
+          key: tomcat-${{ hashFiles('.github/versions.env') }}
+
+      - name: Build nginx
+        run: |
+          . .github/versions.env
+          ci/build.sh "$NGINX_VERSION" "$HOME/nginx" '${{ matrix.mode }}'
+
+      - name: Requests through the module
+        run: |
+          if [ '${{ matrix.mode }}' = dynamic ]; then
+            export AJP_LOAD_MODULE="$HOME/nginx/modules/ngx_http_ajp_module.so"
+          fi
+          ci/tomcat.sh "$HOME/nginx/sbin/nginx"

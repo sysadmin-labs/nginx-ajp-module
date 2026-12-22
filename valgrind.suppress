@@ -10,9 +10,10 @@
 # these two is a finding to look at, not an entry to add.
 #
 # Note which cycle function they come through: Test::Nginx runs nginx with
-# master_process off, so everything here is the single-process path.  An
-# entry for the master's own path would never be reached from this suite
-# and so would be an entry nobody can check.
+# master_process off, so the suite takes the single-process path.
+# ci/tomcat.sh runs a master and its workers, and the first entry matches
+# there as well, through ngx_worker_process_init; that is measured, one
+# suppressed block per worker and nothing else.
 #
 # If a later nginx brings a finding back, valgrind will say so with a full
 # trace.  Add it then, with a name and a reason, rather than keeping one
